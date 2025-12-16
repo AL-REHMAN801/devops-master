@@ -1,0 +1,11 @@
+# AWS Terraform Variables Example
+# Copy this file to terraform.tfvars and fill in your values
+
+aws_region   = "us-east-1"
+project_name = "devops-project"
+environment  = "dev"
+vpc_cidr     = "10.0.0.0/16"
+cluster_name = "devops-eks-cluster"
+db_name      = "devopsdb"
+db_username  = "admin"
+db_password  = "ChangeMe123!"  # Change this to a secure password

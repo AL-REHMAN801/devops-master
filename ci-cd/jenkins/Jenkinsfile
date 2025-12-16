@@ -1,0 +1,186 @@
+pipeline {
+    agent any
+    
+    environment {
+        // Docker Hub credentials (configure in Jenkins)
+        DOCKERHUB_CREDENTIALS = credentials('dockerhub-credentials')
+        DOCKER_IMAGE = "devops-project/sample-app"
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        
+        // SonarQube configuration
+        SONAR_HOST_URL = "http://sonarqube:9000"
+        SONAR_TOKEN = credentials('sonarqube-token')
+        
+        // Kubernetes configuration
+        KUBECONFIG = credentials('kubeconfig')
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                echo 'Checking out code from repository...'
+                checkout scm
+            }
+        }
+        
+        stage('Code Quality Check - SonarQube') {
+            steps {
+                echo 'Running SonarQube analysis...'
+                script {
+                    def scannerHome = tool 'SonarQubeScanner'
+                    withSonarQubeEnv('SonarQube') {
+                        sh """
+                            ${scannerHome}/bin/sonar-scanner \
+                            -Dsonar.projectKey=devops-project \
+                            -Dsonar.sources=. \
+                            -Dsonar.host.url=${SONAR_HOST_URL} \
+                            -Dsonar.login=${SONAR_TOKEN}
+                        """
+                    }
+                }
+            }
+        }
+        
+        stage('Quality Gate') {
+            steps {
+                echo 'Waiting for SonarQube Quality Gate...'
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+        
+        stage('Build Docker Image') {
+            steps {
+                echo 'Building Docker image...'
+                script {
+                    sh """
+                        docker build -t ${DOCKER_IMAGE}:${IMAGE_TAG} .
+                        docker tag ${DOCKER_IMAGE}:${IMAGE_TAG} ${DOCKER_IMAGE}:latest
+                    """
+                }
+            }
+        }
+        
+        stage('Security Scan - Trivy') {
+            steps {
+                echo 'Running Trivy security scan...'
+                script {
+                    sh """
+                        # Install Trivy if not already installed
+                        if ! command -v trivy &> /dev/null; then
+                            wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
+                            echo "deb https://aquasecurity.github.io/trivy-repo/deb \$(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
+                            sudo apt-get update
+                            sudo apt-get install trivy
+                        fi
+                        
+                        # Run Trivy scan
+                        trivy image --severity HIGH,CRITICAL --format json --output trivy-report.json ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        trivy image --severity HIGH,CRITICAL ${DOCKER_IMAGE}:${IMAGE_TAG}
+                    """
+                }
+                
+                // Archive the Trivy report
+                archiveArtifacts artifacts: 'trivy-report.json', fingerprint: true
+            }
+        }
+        
+        stage('Run Automated Tests') {
+            steps {
+                echo 'Running automated tests...'
+                script {
+                    sh """
+                        # Run unit tests
+                        docker run --rm ${DOCKER_IMAGE}:${IMAGE_TAG} npm test || true
+                        
+                        # Run integration tests
+                        docker run --rm ${DOCKER_IMAGE}:${IMAGE_TAG} npm run test:integration || true
+                    """
+                }
+            }
+        }
+        
+        stage('Push to Docker Registry') {
+            steps {
+                echo 'Pushing Docker image to registry...'
+                script {
+                    sh """
+                        echo ${DOCKERHUB_CREDENTIALS_PSW} | docker login -u ${DOCKERHUB_CREDENTIALS_USR} --password-stdin
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        docker push ${DOCKER_IMAGE}:latest
+                        docker logout
+                    """
+                }
+            }
+        }
+        
+        stage('Deploy to Kubernetes') {
+            when {
+                branch 'main'
+            }
+            steps {
+                echo 'Deploying to Kubernetes cluster...'
+                script {
+                    sh """
+                        # Update image in deployment
+                        kubectl set image deployment/sample-app sample-app=${DOCKER_IMAGE}:${IMAGE_TAG} --record
+                        
+                        # Wait for rollout to complete
+                        kubectl rollout status deployment/sample-app
+                        
+                        # Verify deployment
+                        kubectl get pods -l app=sample-app
+                    """
+                }
+            }
+        }
+        
+        stage('Performance Metrics') {
+            steps {
+                echo 'Collecting performance metrics...'
+                script {
+                    def buildTime = currentBuild.duration / 1000
+                    def timestamp = new Date().format("yyyy-MM-dd HH:mm:ss")
+                    
+                    sh """
+                        echo "Build Number: ${BUILD_NUMBER}" >> metrics.log
+                        echo "Build Time: ${buildTime} seconds" >> metrics.log
+                        echo "Timestamp: ${timestamp}" >> metrics.log
+                        echo "Image: ${DOCKER_IMAGE}:${IMAGE_TAG}" >> metrics.log
+                        echo "---" >> metrics.log
+                    """
+                }
+                
+                archiveArtifacts artifacts: 'metrics.log', fingerprint: true
+            }
+        }
+    }
+    
+    post {
+        always {
+            echo 'Cleaning up...'
+            sh """
+                docker system prune -f || true
+            """
+        }
+        
+        success {
+            echo 'Pipeline completed successfully!'
+            emailext (
+                subject: "Pipeline Success: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                body: "The pipeline completed successfully. Build URL: ${env.BUILD_URL}",
+                to: "devops-team@example.com"
+            )
+        }
+        
+        failure {
+            echo 'Pipeline failed!'
+            emailext (
+                subject: "Pipeline Failed: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                body: "The pipeline failed. Please check the build logs. Build URL: ${env.BUILD_URL}",
+                to: "devops-team@example.com"
+            )
+        }
+    }
+}

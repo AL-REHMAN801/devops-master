@@ -1,0 +1,11 @@
+# GCP Terraform Variables Example
+# Copy this file to terraform.tfvars and fill in your values
+
+gcp_project_id = "your-gcp-project-id"
+gcp_region     = "us-central1"
+project_name   = "devops-project"
+environment    = "dev"
+vpc_cidr       = "10.20.0.0/16"
+db_name        = "devopsdb"
+db_username    = "gcpadmin"
+db_password    = "ChangeMe123!"  # Change this to a secure password

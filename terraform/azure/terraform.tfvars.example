@@ -1,0 +1,10 @@
+# Azure Terraform Variables Example
+# Copy this file to terraform.tfvars and fill in your values
+
+azure_location = "East US"
+project_name   = "devops"
+environment    = "dev"
+vnet_cidr      = "10.10.0.0/16"
+db_name        = "devopsdb"
+db_username    = "azureadmin"
+db_password    = "ChangeMe123!"  # Change this to a secure password

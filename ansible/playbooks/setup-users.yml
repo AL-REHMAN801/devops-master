@@ -1,0 +1,136 @@
+---
+# Ansible Playbook: Setup Users and SSH Configuration
+# This playbook creates users, configures SSH, and sets up sudo access
+
+- name: Setup users on all nodes
+  hosts: all
+  become: yes
+  gather_facts: yes
+
+  vars:
+    devops_users:
+      - username: devops
+        comment: DevOps User
+        groups: sudo,docker
+        shell: /bin/bash
+        sudo: ALL=(ALL) NOPASSWD:ALL
+      - username: deployer
+        comment: Deployment User
+        groups: docker
+        shell: /bin/bash
+        sudo: ALL=(ALL) NOPASSWD:/usr/bin/docker,/usr/bin/kubectl
+      - username: developer
+        comment: Developer User
+        groups: docker
+        shell: /bin/bash
+        sudo: NOPASSWD:/usr/bin/docker
+
+  tasks:
+    - name: Ensure required groups exist
+      group:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - sudo
+        - docker
+
+    - name: Create devops users
+      user:
+        name: "{{ item.username }}"
+        comment: "{{ item.comment }}"
+        groups: "{{ item.groups }}"
+        shell: "{{ item.shell }}"
+        create_home: yes
+        state: present
+      loop: "{{ devops_users }}"
+
+    - name: Create .ssh directory for users
+      file:
+        path: "/home/{{ item.username }}/.ssh"
+        state: directory
+        owner: "{{ item.username }}"
+        group: "{{ item.username }}"
+        mode: '0700'
+      loop: "{{ devops_users }}"
+
+    - name: Generate SSH key pairs for users
+      user:
+        name: "{{ item.username }}"
+        generate_ssh_key: yes
+        ssh_key_bits: 4096
+        ssh_key_file: ".ssh/id_rsa"
+      loop: "{{ devops_users }}"
+
+    - name: Set up sudo access for users
+      lineinfile:
+        path: /etc/sudoers.d/{{ item.username }}
+        line: "{{ item.username }} {{ item.sudo }}"
+        create: yes
+        mode: '0440'
+        validate: 'visudo -cf %s'
+      loop: "{{ devops_users }}"
+
+    - name: Configure SSH to disable password authentication
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication'
+        line: 'PasswordAuthentication no'
+        state: present
+      notify: restart sshd
+
+    - name: Configure SSH to enable public key authentication
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PubkeyAuthentication'
+        line: 'PubkeyAuthentication yes'
+        state: present
+      notify: restart sshd
+
+    - name: Configure SSH to disable root login
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PermitRootLogin'
+        line: 'PermitRootLogin no'
+        state: present
+      notify: restart sshd
+
+    - name: Set password policy - minimum length
+      lineinfile:
+        path: /etc/security/pwquality.conf
+        regexp: '^#?minlen'
+        line: 'minlen = 12'
+        state: present
+
+    - name: Configure login banner
+      copy:
+        content: |
+          ************************************************************
+          *                                                          *
+          *  AUTHORIZED ACCESS ONLY                                  *
+          *  This system is for authorized users only.               *
+          *  All activities are logged and monitored.                *
+          *                                                          *
+          ************************************************************
+        dest: /etc/issue.net
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable banner in SSH config
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?Banner'
+        line: 'Banner /etc/issue.net'
+        state: present
+      notify: restart sshd
+
+    - name: Display created users
+      debug:
+        msg: "Created user: {{ item.username }} with groups: {{ item.groups }}"
+      loop: "{{ devops_users }}"
+
+  handlers:
+    - name: restart sshd
+      systemd:
+        name: sshd
+        state: restarted

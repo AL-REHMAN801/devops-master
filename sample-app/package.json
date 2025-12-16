@@ -1,0 +1,42 @@
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "description": "Sample Node.js application for DevOps CI/CD pipeline",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "test": "jest --coverage",
+    "test:integration": "jest --testPathPattern=integration",
+    "test:coverage": "jest --coverage --coverageReporters=json --coverageReporters=lcov",
+    "build": "echo 'No build step required'",
+    "lint": "eslint src/",
+    "lint:fix": "eslint src/ --fix"
+  },
+  "keywords": [
+    "devops",
+    "nodejs",
+    "express",
+    "docker",
+    "kubernetes"
+  ],
+  "author": "DevOps Team",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "dotenv": "^16.3.1",
+    "morgan": "^1.10.0",
+    "helmet": "^7.1.0",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.1",
+    "supertest": "^6.3.3",
+    "eslint": "^8.54.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}
